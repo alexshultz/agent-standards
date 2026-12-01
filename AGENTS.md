@@ -2,19 +2,25 @@
 
 **Purpose:** One source of truth for how agents write, document, and maintain code across every project. Project repos hold project-specific truth (design docs, display specs, device references). This repo holds the meta-rules that never change per project.
 
-**How to use:** On session start in any repo, read this file first. If a project AGENTS.md conflicts with this file on a general practice, this file wins. If it conflicts on project-specific behavior, the project file wins and should note the conflict. A repository's opt-out of the poteto-mode mandate (below) is project-specific and wins. FLEET-GATES remain general practice and still win.
+**How to use:** On session start in any repo, read this file first. If a project AGENTS.md conflicts with this file on a general practice, this file wins. If it conflicts on project-specific behavior, the project file wins and should note the conflict. A repository may opt out of the poteto-mode mandate only with Alex's explicit go, recorded in that repo's AGENTS.md with date and source using the fixed phrase below; that recorded opt-out is project-specific and wins for the mandate only. FLEET-GATES remain general practice and still win.
 
-**poteto-mode (scoped).** Before code work in an alexshultz repository that fleet bots work in, load and follow [`skills/poteto-mode/SKILL.md`](https://github.com/alexshultz/agent-standards/blob/main/skills/poteto-mode/SKILL.md), then apply the FLEET-GATES section below (those gates win over poteto-mode). Skip typo or docs-only edits that do not change code or behavior. A repository may opt out of this poteto-mode mandate by saying so in its own AGENTS.md.
+**poteto-mode (scoped).** Before code work in an alexshultz repository that fleet bots work in, load and follow [`skills/poteto-mode/SKILL.md`](skills/poteto-mode/SKILL.md) (the FLEET-GATES patch at the top of that file and the section below both win over poteto-mode). Skip only typo/docs-only edits, defined narrowly below. A repository may opt out of this poteto-mode mandate only with Alex's explicit go, recorded in that repo's AGENTS.md with date and source, using this exact phrase (fill in the date and citation only):
+
+`POTETO-MODE MANDATE OPT-OUT: Alex gave explicit go for this repository on YYYY-MM-DD (source: <citation>).`
+
+**Typo/docs-only** means only a spelling, punctuation, or typographic wording fix in prose documentation that does not change meaning, instructions, behavior, or code. That skip does not apply to any edit of an `AGENTS.md`, any file under `skills/`, or any policy or instruction file (including this file, `UPSTREAM.md`, `CLAUDE.md`, and equivalent agent-instruction files).
 
 This copy is a pinned vendor of official poteto-mode from [cursor/plugins](https://github.com/cursor/plugins) (see [`skills/poteto-mode/UPSTREAM.md`](skills/poteto-mode/UPSTREAM.md)). The fleet skill `pstack-fleet` is the operating layer (engine order and the same gates). They do not replace each other: poteto-mode is the craft skill; `pstack-fleet` and FLEET-GATES are the fleet overrides. Sibling skills poteto-mode links to (`how`, `why`, `architect`, `unslop`, `no-comments`, `figure-it-out`, `principle-*`, and the rest) are not vendored here; they resolve through the installed pstack plugin (Studio `~/.claude/skills` via daily `pstack-sync`, and each bot's skill library).
+
+In-repo links below are relative (not `blob/main`). Absolute GitHub URLs pinned to this PR's head commit are in the pull request description; at merge time, retarget them to the merge commit SHA or a tag.
 
 ---
 
 ## FLEET-GATES (win over poteto-mode)
 
-These beat poteto-mode, including the Autonomy "just do it" trigger (external actions without asking), `playbooks/shipping.md` (`gh pr merge` / `--squash` / `--auto`), and `playbooks/worktree-cleanup.md` (`git worktree remove --force`, `rm -rf`, `simctl delete`). They match the fleet skill `pstack-fleet` and skill `claude-code-first`.
+These beat poteto-mode, including the Autonomy "just do it" trigger (external actions without asking), `playbooks/shipping.md` (`gh pr merge` / `--squash` / `--auto`), and `playbooks/worktree-cleanup.md` (`git worktree remove --force`, `rm -rf`, `simctl delete`). They match the fleet skill `pstack-fleet` and skill `claude-code-first`, except as noted there. A copy of this override also lives at the top of `skills/poteto-mode/SKILL.md` so it travels with the skill.
 
-1. **No merge, deploy, or delete without Alex's explicit go** (via Chief of Staff unless Alex already recorded it). That includes `gh pr merge` with any flags, deploys, `git worktree remove --force`, `rm -rf`, `xcrun simctl delete`, and any other force-remove or destructive delete. pstack's "just do it" covers reversible work only. Nothing on TrueNAS is ever deleted, with one standing exception (Alex 2026-11-29, until he says otherwise): verified duplicate copies (for example `_intake_dup`) may be deleted when another verified copy is logged; never a kept Plex library file, never the last copy.
+1. **No merge, deploy, or delete without Alex's explicit go** (via Chief of Staff unless Alex already recorded it). That includes `gh pr merge` with any flags (including `--auto` and `--squash`), deploys, `git worktree remove --force`, `rm -rf`, `xcrun simctl delete`, force-push to shared branches, and any other force-remove or destructive delete. pstack's "just do it" does not cover those actions and covers reversible work only.
 2. **Comms.** No external messages beyond the bot's COMMS rule. Never message Alex directly. Questions and status go to Chief of Staff; job results go to the owning bot's inbox.
 3. **Models.** Follow skill `claude-code-first`. Coding and code review run as `claude -p` on Studio, Opus, max effort, Max login (`CLAUDE_CODE_OAUTH_TOKEN`). Never set `ANTHROPIC_API_KEY`. Judgment, morality, or content calls go to `grok -p`, never Claude. Ignore poteto-mode and `/setup-pstack` role-default model maps, including sonnet and fable. Do not require `pstack:poteto-agent` or `CLAUDE_PLUGIN_ROOT`; use the fleet's Claude Code / Grok launch path.
 
@@ -69,13 +75,17 @@ These beat poteto-mode, including the Autonomy "just do it" trigger (external ac
 ## 5. URLs
 
 - This repo: https://github.com/alexshultz/agent-standards
-- poteto-mode skill (pinned vendor; load before code work, then apply FLEET-GATES): https://github.com/alexshultz/agent-standards/blob/main/skills/poteto-mode/SKILL.md
-- Official upstream: https://github.com/cursor/plugins/tree/main/pstack
+- poteto-mode skill (in-repo path; load before code work, then apply FLEET-GATES): [skills/poteto-mode/SKILL.md](skills/poteto-mode/SKILL.md)
+- This file: [AGENTS.md](AGENTS.md)
+- Official upstream pstack at the vendor pin: https://github.com/cursor/plugins/tree/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack
 - Example project using this pattern: https://github.com/alexshultz/menus-astro-sandy (`docs/APPLE-TV-REFERENCE.md` implements Section 0 of this file)
+
+Do not use `blob/main` for the skill or this file until they exist on `main`. Absolute GitHub URLs pinned to this PR's head commit are in the pull request description. At merge time, retarget those URLs to the merge commit SHA or a tag.
 
 ---
 
 ## Change Log
 
-- **2026-12-01:** Add a scoped poteto-mode mandate for alexshultz repos where bots do code work, with an opt-out in the project AGENTS.md, a typo/docs-only skip, and a FLEET-GATES section that wins over poteto-mode (no merge/deploy/delete without Alex's go; COMMS; models follow `claude-code-first` / `grok -p` for judgment). Vendor official poteto-mode from cursor/plugins at the pin in `skills/poteto-mode/UPSTREAM.md`. Existing standing rules are unchanged. Sources: cursor/plugins pstack 0.15.50; fleet skills `pstack-fleet` and `claude-code-first`; Studio `~/.claude/CLAUDE.md` pstack overrides.
+- **2026-12-01 (review-2):** Add a FLEET-GATES local patch at the top of `skills/poteto-mode/SKILL.md` so the gates travel with the skill; log it in `UPSTREAM.md` for re-sync. Drop the TrueNAS exception from this file (it belongs to reaping, not a global coding gate). Opt-out of the poteto-mode mandate now requires Alex's explicit go, recorded with date and source using a fixed phrase. Narrow the typo/docs-only skip and exclude `AGENTS.md`, `skills/`, and policy/instruction files. Pin GitHub URLs to a commit (retarget to the merge commit or a tag at merge time). Vendor `docs/harness/claude-code.md` so the skill's relative adapter link resolves. Sources: round-2 review of PR #1; fleet skill `pstack-fleet` (reported, not edited).
+- **2026-12-01:** Add a scoped poteto-mode mandate for alexshultz repos where bots do code work, with a typo/docs-only skip, and a FLEET-GATES section that wins over poteto-mode (no merge/deploy/delete without Alex's go; COMMS; models follow `claude-code-first` / `grok -p` for judgment). Vendor official poteto-mode from cursor/plugins at the pin in `skills/poteto-mode/UPSTREAM.md`. Existing standing rules are unchanged. Sources: cursor/plugins pstack 0.15.50; fleet skills `pstack-fleet` and `claude-code-first`; Studio `~/.claude/CLAUDE.md` pstack overrides.
 - **2026-10-20:** Initial file. Standing rules, code/doc/failure practices, new-project bootstrap, URL list. Sources: established pattern from menus-astro-sandy AGENTS.md and docs/APPLE-TV-REFERENCE.md Section 0; general agent-ops experience across Hermes and Grok Bot sessions.

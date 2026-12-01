@@ -7,33 +7,60 @@ Pinned vendor of official poteto-mode (poteto / Lauren Tan, pstack, MIT).
 | Official source | https://github.com/cursor/plugins |
 | Vendored from | `harness/pstack/claude-code/skills/poteto-mode/` |
 | Cursor plugin twin | `pstack/skills/poteto-mode/` (playbooks, scripts, references, and `worker.md` are identical at this pin; only `SKILL.md` differs) |
-| Repo pin | `43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9` (cursor/plugins `main` as of 2026-12-01; also current Studio `pstack-sync` HEAD) |
+| Repo pin | `43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9` (cursor/plugins `main` as of 2026-12-01) |
 | Pin date (commit) | 2026-12-01 |
 | pstack version | 0.15.50 (`pstack/plugin.json` and `harness/pstack/claude-code/plugin.json`) |
 | Last commit that edited poteto-mode files | `dd24b6707267cd89c6621c4efc6fa91a1d0666ec` (2026-11-19, v0.15.45). Later version bumps through 0.15.50 did not change this skill tree. |
 | License | MIT, (c) 2026 Lauren Tan (`LICENSE`, copied verbatim from `pstack/LICENSE`) |
 
+## Studio pstack-sync (verified 2026-12-01, read-only)
+
+The installed skill directory `~/.claude/skills/poteto-mode/` does not record a git SHA. What it records is `~/.claude/skills/.pstack-version`:
+
+```
+pstack 0.15.50 synced 2026-12-01 from github cursor/plugins harness
+```
+
+That file was written at 2026-12-01 05:15 CST when `pstack-sync` installed 0.15.50. The installed `SKILL.md` matches `~/pstack-sync/repo/harness/pstack/claude-code/skills/poteto-mode/SKILL.md` byte-for-byte (and differs from the Cursor plugin copy). On this check, `~/pstack-sync/repo` HEAD was `43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9`. The installed `SKILL.md` mtime is 2026-11-23 because `pstack-sync` uses `cp -a` and these files did not change after v0.15.45. This pin therefore matches the sync repo and the installed tree on that date, but the installed skill itself only claims version 0.15.50, not a SHA.
+
 ## Why this tree, not `pstack/skills/poteto-mode`
 
-The fleet runs coding work with `claude -p` on Studio. Daily `~/bin/pstack-sync` installs `harness/pstack/claude-code/skills/` into `~/.claude/skills`. The only SKILL.md difference at this pin is that the harness copy adds one paragraph telling Claude Code to read the Claude Code adapter (`../../docs/harness/claude-code.md` in the upstream repo). That adapter is not vendored here; it lives in the installed pstack plugin. The Cursor plugin copy of SKILL.md is otherwise the same.
+The fleet runs coding work with `claude -p` on Studio. Daily `~/bin/pstack-sync` installs `harness/pstack/claude-code/skills/` into `~/.claude/skills`. The only official SKILL.md difference at this pin is that the harness copy adds one paragraph telling Claude Code to read the Claude Code adapter (`../../docs/harness/claude-code.md` from this file). The Cursor plugin copy of SKILL.md is otherwise the same.
+
+That relative path would dangle in this repo (`skills/poteto-mode/../../docs/harness/claude-code.md`). The adapter is small (68 lines, 6020 bytes) and is in the same pin at `harness/pstack/claude-code/docs/harness/claude-code.md`, so it is vendored here as `docs/harness/claude-code.md` to make the existing link resolve. Do not rewrite the link in SKILL.md; refresh the doc from the same upstream path on re-sync.
 
 Do not vendor from koolamusic/claudefiles. That tree is a 2026-10-12 port of pstack `1dcc2bacde73ddd284803b7af28164d0436198fc` (v0.15.21), not poteto's live pstack.
 
+## Local patches (re-apply on every re-sync)
+
+Vendored playbooks, scripts, references, `worker.md`, and `LICENSE` stay verbatim. SKILL.md has one local patch:
+
+- **FLEET-GATES block** at the very top of `skills/poteto-mode/SKILL.md`, immediately after the YAML frontmatter, marked with `LOCAL PATCH: FLEET-GATES` / `END LOCAL PATCH: FLEET-GATES`. It states that "just do it" does not cover merge (including `gh pr merge --auto`), deploy, delete, `git worktree remove --force`, `rm -rf`, `simctl delete`, or force-push to shared branches without Alex's explicit go, and that external messages must stay within the bot's COMMS rule. After copying upstream SKILL.md, re-insert this block in the same place. Do not patch the playbooks.
+
+## Scripts that are not read-only
+
+- `scripts/bootstrap.ts`: `ensureDependenciesInstalled()` runs `bun install --frozen-lockfile` in `scripts/` when the install key is stale. That is a network install and it writes `scripts/node_modules/`.
+- `scripts/worktree-audit.sh`: does not delete worktrees, but it is not read-only against the network or remotes. It runs `git fetch origin` (around line 45) to refresh the base ref, and `gh pr list --author "@me" --state all --limit 1000` (around line 66) to classify PR state.
+- Also note (not a delete, but not local-only): `scripts/watch-pr/` talks to GitHub via `gh` to watch pull-request status. It does not merge.
+
 ## What is and is not vendored
 
-- **In this folder:** the complete official poteto-mode directory (SKILL.md, playbooks/, scripts/, references/, worker.md) plus `LICENSE` and this file. Vendored files are copied verbatim; fleet overrides live in the repo-root `AGENTS.md` FLEET-GATES section, not as patches to this tree.
+- **In this folder:** the complete official poteto-mode directory (SKILL.md with the local patch above, playbooks/, scripts/, references/, worker.md) plus `LICENSE` and this file.
+- **Alongside, so the adapter link resolves:** `docs/harness/claude-code.md`, copied from `harness/pstack/claude-code/docs/harness/claude-code.md` at the same pin.
 - **Not vendored:** sibling skills poteto-mode links to (`how`, `why`, `architect`, `unslop`, `no-comments`, `figure-it-out`, `principle-*`, `technical-writing`, `show-me-your-work`, `benchmark-checklist`, `swarm`, `arena`, `interrogate`, and the rest). They resolve through the installed pstack plugin: Studio `~/.claude/skills` via `pstack-sync`, and each bot's skill library. `cursor-team-kit` helpers (`deslop`, `control-ui`, `control-cli`) likewise resolve from the installed plugin or bot library, not from this folder.
 - Official 0.15.50 no longer ships `scripts/orch/` or `check-plan.mjs` (removed upstream when Orchestrate became agentic). Do not restore them from older forks.
 
 ## Relation to fleet skill `pstack-fleet`
 
-`pstack-fleet` is the fleet operating skill (engine order, model map, and the merge/deploy/delete and comms overrides). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md` and `pstack-fleet` win.
+`pstack-fleet` is the fleet operating skill (engine order, model map, and the merge/deploy/delete and comms overrides). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md`, the local SKILL.md patch, and `pstack-fleet` win.
 
 ## Re-sync
 
-1. Fetch cursor/plugins at the new pin: `git clone --filter=blob:none --sparse https://github.com/cursor/plugins.git /tmp/cursor-plugins && git -C /tmp/cursor-plugins sparse-checkout set harness/pstack/claude-code/skills/poteto-mode pstack/skills/poteto-mode pstack/LICENSE pstack/plugin.json harness/pstack/claude-code/plugin.json && git -C /tmp/cursor-plugins fetch --depth 1 origin <sha> && git -C /tmp/cursor-plugins checkout <sha>`.
+1. Fetch cursor/plugins at the new pin: `git clone --filter=blob:none --sparse https://github.com/cursor/plugins.git /tmp/cursor-plugins && git -C /tmp/cursor-plugins sparse-checkout set harness/pstack pstack && git -C /tmp/cursor-plugins fetch --depth 1 origin <sha> && git -C /tmp/cursor-plugins checkout <sha>`.
 2. Confirm `pstack/plugin.json` and `harness/pstack/claude-code/plugin.json` report the same version.
-3. Replace `skills/poteto-mode/` contents with `harness/pstack/claude-code/skills/poteto-mode/` (copy the skill files only; keep this `UPSTREAM.md`).
+3. Replace `skills/poteto-mode/` skill files with `harness/pstack/claude-code/skills/poteto-mode/` (keep this `UPSTREAM.md` and `LICENSE` handling in the next step).
 4. Copy `pstack/LICENSE` over `skills/poteto-mode/LICENSE`.
-5. Diff `SKILL.md` against `pstack/skills/poteto-mode/SKILL.md` and record any new delta. Do not patch playbooks to soften merge or delete steps; FLEET-GATES remain the override.
-6. Update the pin, date, version, and "last commit that edited poteto-mode files" rows above. Leave `AGENTS.md` FLEET-GATES in place unless the gates themselves changed.
+5. Re-apply the FLEET-GATES local patch to `skills/poteto-mode/SKILL.md` immediately after the frontmatter (see "Local patches" above). Do not patch playbooks.
+6. Refresh `docs/harness/claude-code.md` from `harness/pstack/claude-code/docs/harness/claude-code.md`.
+7. Diff `SKILL.md` against `pstack/skills/poteto-mode/SKILL.md` and record any new official delta besides the harness adapter paragraph and the local patch.
+8. Update the pin, date, version, and "last commit that edited poteto-mode files" rows above. Leave `AGENTS.md` FLEET-GATES in place unless the gates themselves changed.

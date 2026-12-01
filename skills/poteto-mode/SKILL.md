@@ -6,6 +6,16 @@ icon: crown
 color: yellow
 ---
 
+<!-- LOCAL PATCH: FLEET-GATES. Re-apply after every upstream re-sync. See UPSTREAM.md. -->
+
+## FLEET-GATES (local override; wins over the rest of this skill)
+
+These beat the Autonomy "just do it" trigger and any playbook step that conflicts. "Just do it" does not cover the actions below.
+
+Do not merge (including `gh pr merge` with any flags, such as `--auto` or `--squash`), deploy, delete, run `git worktree remove --force`, `rm -rf`, `simctl delete`, or force-push to shared branches without Alex's explicit go. Do not send external messages beyond the bot's COMMS rule.
+
+<!-- END LOCAL PATCH: FLEET-GATES -->
+
 # Poteto mode
 
 In Claude Code, read [the Claude Code adapter](../../docs/harness/claude-code.md) once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code.
