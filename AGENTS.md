@@ -4,8 +4,6 @@
 
 **How to use:** On session start in any repo, read this file first. If a project AGENTS.md conflicts with this file on a general practice, this file wins. If it conflicts on project-specific behavior, the project file wins and should note the conflict.
 
-**Before any code work in any repo, load and follow [`skills/poteto-mode/SKILL.md`](https://github.com/alexshultz/agent-standards/blob/main/skills/poteto-mode/SKILL.md).** This is mandatory for every coding session. Use the matching playbook named in that skill (bug-fix, feature, refactoring, and the rest under `skills/poteto-mode/playbooks/`).
-
 ---
 
 ## 0. Standing Rules (always apply)
@@ -57,12 +55,10 @@
 ## 5. URLs
 
 - This repo: https://github.com/alexshultz/agent-standards
-- poteto-mode skill (load before any code work): https://github.com/alexshultz/agent-standards/blob/main/skills/poteto-mode/SKILL.md
 - Example project using this pattern: https://github.com/alexshultz/menus-astro-sandy (`docs/APPLE-TV-REFERENCE.md` implements Section 0 of this file)
 
 ---
 
 ## Change Log
 
-- **2026-12-01:** Mandate poteto-mode before any code work in any repo. Vendored `skills/poteto-mode/` from https://github.com/koolamusic/claudefiles/tree/main/plugins/pstack/skills/poteto-mode at commit `8f3155aa08e0fdf2c6ae8fd765564a202592baba` (poteto / Lauren Tan, pstack, MIT License). Existing standing rules are unchanged.
 - **2026-10-20:** Initial file. Standing rules, code/doc/failure practices, new-project bootstrap, URL list. Sources: established pattern from menus-astro-sandy AGENTS.md and docs/APPLE-TV-REFERENCE.md Section 0; general agent-ops experience across Hermes and Grok Bot sessions.
