@@ -1,0 +1,499 @@
+#!/bin/bash
+# Daily: keep Studio pstack current for Claude/Grok and for Cursor.
+# Claude/Grok read ~/.claude/skills and ~/.claude/agents (harness/pstack/claude-code).
+# Cursor has no harness/pstack/cursor tree. The Cursor plugin is repo-root pstack/
+# (.cursor-plugin/plugin.json). This script copies that tree to:
+#   ~/.cursor/skills and ~/.cursor/agents (editor, and skills for the CLI)
+#   ~/.cursor/plugins/local/pstack (local plugin; poteto-agent searches ~/.cursor/plugins)
+# No-op on the upstream copy when the version files already match. Backs up before changing.
+# Every run (sync or no-op) re-applies the local FLEET-GATES blocks from
+# ~/pstack-sync/fleet-gates-patch/{SKILL,worker}.block to ~/.claude/skills/poteto-mode:
+# the whole new ~/.claude/skills tree is built in a staging dir, patched, verified,
+# and only then rename-swapped in. On any failure the live tree is left (or put back)
+# as it was and Fleet is alerted act-now.
+# Does not install or change launchd jobs. Source with PSTACK_SYNC_LIB=1 to load
+# the functions without running (used by rollback-test.sh).
+
+# launchd starts this with no HOME; gh needs it for its config and keychain login.
+# Studio-specific default. Set before any gh call, whether sourced or executed.
+[ -n "${HOME:-}" ] || export HOME=/Users/alex
+
+FG_START='<!-- LOCAL PATCH: FLEET-GATES.'
+FG_END='<!-- END LOCAL PATCH: FLEET-GATES -->'
+FG_ERR=
+SWAP_LIVE=
+SWAP_ASIDE=
+
+# fg_patch_file KIND CANONICAL FILE
+# KIND is "skill" (insert after the opening YAML frontmatter) or "worker" (insert at top).
+# Strips any existing FLEET-GATES blocks, inserts CANONICAL, writes FILE, re-reads it
+# and verifies. Exit 0 only when FILE verifies; FILE is untouched on any failure.
+fg_patch_file(){
+  python3 - "$1" "$2" "$3" "$FG_START" "$FG_END" <<'PY'
+import os, sys
+kind, canon_path, path, START, END = sys.argv[1:6]
+def die(msg):
+    sys.stderr.write("%s: %s\n" % (path, msg)); sys.exit(1)
+def rd(p):
+    with open(p, "rb") as f:
+        return f.read().decode("utf-8")
+canon = rd(canon_path)
+# Canonical block: exactly one start (at byte 0) and one end marker (last line).
+if canon.count(START) != 1 or canon.count(END) != 1:
+    die("canonical %s has %d start / %d end markers" % (canon_path, canon.count(START), canon.count(END)))
+block = canon[:-1] if canon.endswith("\n") else canon
+if not block.startswith(START) or not block.endswith(END):
+    die("canonical %s does not start with the start marker and end with the end marker" % canon_path)
+block_nl = block + "\n"
+
+def strip(text):
+    while True:
+        s = text.find(START)
+        if s < 0:
+            break
+        e = text.find(END, s)
+        if e < 0:
+            die("start marker without end marker")
+        ls = text.rfind("\n", 0, s) + 1
+        if text[ls:s].strip():
+            die("start marker not at line start")
+        le = e + len(END)
+        if text[le:le + 1] == "\n":
+            le += 1
+        text = text[:ls] + text[le:]
+    if END in text:
+        die("end marker without start marker")
+    return text
+
+def fm_len(text):
+    # Byte length of the opening frontmatter through its closing '---\n'.
+    if not text.startswith("---\n"):
+        return -1
+    i = 4
+    while True:
+        j = text.find("\n", i)
+        if j < 0:
+            return -1
+        if text[i:j] == "---":
+            return j + 1
+        i = j + 1
+
+orig = rd(path)
+base = strip(orig)
+if kind == "skill":
+    n = fm_len(base)
+    if n < 0:
+        die("no YAML frontmatter to insert after")
+    new = base[:n] + block_nl + base[n:]
+elif kind == "worker":
+    n = 0
+    new = block_nl + base
+else:
+    die("unknown kind " + kind)
+
+tmp = path + ".fg-tmp"
+with open(tmp, "wb") as f:
+    f.write(new.encode("utf-8"))
+os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+
+# Verify what is on disk, not what we meant to write.
+got = rd(tmp)
+problems = []
+if got.count(START) != 1: problems.append("start markers=%d" % got.count(START))
+if got.count(END) != 1: problems.append("end markers=%d" % got.count(END))
+s = got.find(START); e = got.find(END)
+region = got[s:e + len(END)] if s >= 0 and e >= 0 else None
+if region != block: problems.append("marked block differs from canonical")
+if got[e + len(END):e + len(END) + 1] != "\n": problems.append("no newline after end marker")
+if s != n: problems.append("block at offset %d, expected %d" % (s, n))
+if kind == "skill":
+    if got[:n] != base[:n] or fm_len(got) != n: problems.append("frontmatter not preserved")
+else:
+    if not got.startswith(START): problems.append("worker.md does not begin with start marker")
+if got[:s] + got[e + len(END) + 1:] != base: problems.append("text outside the markers is not the unpatched remainder")
+if len(got) != len(base) + len(block_nl): problems.append("length mismatch")
+if problems:
+    os.unlink(tmp)
+    die("verify failed: " + "; ".join(problems))
+os.rename(tmp, path)
+PY
+}
+
+# fg_validate_block FILE: FILE (one FLEET-GATES block) carries the core gate content.
+# Every FG_REQUIRED phrase must appear (case-sensitive, whitespace-normalized so a
+# rewrap still passes). A block that mentions TrueNAS must also keep a never-delete
+# phrase. Exit 0 when valid; otherwise names what is missing on stderr, exit 1.
+FG_REQUIRED=(
+  'Chief of Staff'
+  'Never message Alex'
+  'ANTHROPIC_API_KEY'
+  'gh pr merge'
+  'Do not merge a PR'
+  'deploy'
+  'delete'
+  'force-push'
+  'rm -rf'
+  'Open PRs as drafts unless the brief says otherwise'
+)
+fg_validate_block(){
+  python3 - "$1" "${FG_REQUIRED[@]}" <<'PY'
+import sys
+path, req = sys.argv[1], sys.argv[2:]
+with open(path, "rb") as f:
+    text = " ".join(f.read().decode("utf-8").split())
+missing = [p for p in req if p not in text]
+if "TrueNAS" in text and not any(p in text for p in ("Nothing on TrueNAS is ever deleted", "never deleted")):
+    missing.append("TrueNAS never-delete")
+if missing:
+    sys.exit("%s: FLEET-GATES block missing required gate content: %s" % (path, ", ".join(repr(m) for m in missing)))
+PY
+}
+
+# fg_stage_and_swap LIVE PATCH_DIR STAGE_PARENT BAK_SUFFIX [SRC_SKILLS VERSION_LINE]
+# Builds the new LIVE tree in a fresh dir under STAGE_PARENT (a copy of LIVE, plus a
+# version-sync copy of SRC_SKILLS when given), patches and verifies poteto-mode there,
+# then swaps it in: mv LIVE -> LIVE.bak-BAK_SUFFIX, mv stage -> LIVE, and moves LIVE
+# back if the second mv fails. Without SRC_SKILLS, when the patched files already match
+# LIVE byte for byte, nothing is swapped. Returns non-zero with FG_ERR set on failure;
+# LIVE is then unchanged. Written for `||` callers (set -e is off there), so every step
+# checks its own status.
+fg_stage_and_swap(){
+  local live=$1 pdir=$2 sparent=$3 suffix=$4 src=${5:-} vline=${6:-}
+  local stage new aside f
+  FG_ERR=
+  for f in SKILL worker; do
+    [ -s "$pdir/$f.block" ] || { FG_ERR="missing canonical $pdir/$f.block"; return 1; }
+  done
+  [ -d "$live" ] || { FG_ERR="live tree $live missing"; return 1; }
+  mkdir -p "$sparent" || { FG_ERR="cannot create $sparent"; return 1; }
+  stage=$(mktemp -d "$sparent/skills-stage.XXXXXX") || { FG_ERR="mktemp failed"; return 1; }
+  for f in SKILL worker; do
+    if ! fg_validate_block "$pdir/$f.block" 2>"$stage/err"; then
+      FG_ERR="canonical $(cat "$stage/err" 2>/dev/null || true)"; rm -rf "$stage"; return 1
+    fi
+  done
+  new=$stage/skills
+  if ! cp -a "$live" "$new"; then
+    FG_ERR="cannot copy $live to staging"; rm -rf "$stage"; return 1
+  fi
+  if [ -n "$src" ]; then
+    if ! copy_skills "$src" "$new" || ! printf '%s\n' "$vline" > "$new/.pstack-version"; then
+      FG_ERR="cannot copy upstream skills into staging"; rm -rf "$stage"; return 1
+    fi
+  fi
+  if [ ! -f "$new/poteto-mode/SKILL.md" ] || [ ! -f "$new/poteto-mode/worker.md" ]; then
+    FG_ERR="staged poteto-mode/SKILL.md or worker.md missing"; rm -rf "$stage"; return 1
+  fi
+  # No $(...) here: with set -E a command-substitution subshell would run the ERR trap.
+  if ! fg_patch_file skill "$pdir/SKILL.block" "$new/poteto-mode/SKILL.md" 2>"$stage/err" \
+     || ! fg_patch_file worker "$pdir/worker.block" "$new/poteto-mode/worker.md" 2>"$stage/err"; then
+    FG_ERR="verify failed: $(cat "$stage/err" 2>/dev/null || true)"; rm -rf "$stage"; return 1
+  fi
+  if [ -z "$src" ] \
+     && cmp -s "$new/poteto-mode/SKILL.md" "$live/poteto-mode/SKILL.md" \
+     && cmp -s "$new/poteto-mode/worker.md" "$live/poteto-mode/worker.md"; then
+    rm -rf "$stage"; FG_RESULT=current; return 0
+  fi
+  aside="$live.bak-$suffix"
+  [ -e "$aside" ] && aside="$aside-$$"
+  if [ -e "$aside" ]; then
+    FG_ERR="backup path $aside already exists"; rm -rf "$stage"; return 1
+  fi
+  SWAP_LIVE=$live
+  if ! mv "$live" "$aside"; then
+    SWAP_LIVE=; FG_ERR="cannot move $live aside"; rm -rf "$stage"; return 1
+  fi
+  SWAP_ASIDE=$aside
+  if ! mv "$new" "$live"; then
+    if [ ! -e "$live" ] && mv "$aside" "$live"; then
+      FG_ERR="swap failed; restored previous tree"
+    else
+      FG_ERR="swap failed AND restore failed; previous tree is at $aside"
+    fi
+    SWAP_LIVE=; SWAP_ASIDE=; rm -rf "$stage"; return 1
+  fi
+  SWAP_LIVE=; SWAP_ASIDE=
+  rm -rf "$stage"
+  FG_RESULT=applied
+  return 0
+}
+
+FG_REPO=alexshultz/agent-standards
+FG_FAIL_ALERT_AT=3
+FG_CACHE=
+FG_SHA=
+
+# fg_log MSG: dated line in $LOG (when set) and on stderr.
+fg_log(){
+  [ -z "${LOG:-}" ] || echo "$(date '+%F %T') $1" >> "$LOG"
+  echo "$1" >&2
+}
+
+# fg_alert TITLE BODY: Fleet act-now alert through ~/bin/alert, when installed.
+fg_alert(){
+  [ -x "$HOME/bin/alert" ] && "$HOME/bin/alert" --from Fleet --severity act-now --title "$1" "$2" || true
+}
+
+# Consecutive fetch-fail counter: one integer in the state file, no secrets.
+# FG_FAIL_STATE overrides the path (tests).
+fg_fail_state(){ echo "${FG_FAIL_STATE:-$HOME/pstack-sync/fleet-gates-fetch-fail.state}"; }
+# fg_fail_count_set N: write the counter (tmp + rename). WARN, never fail, if it cannot.
+fg_fail_count_set(){
+  local st; st=$(fg_fail_state)
+  { mkdir -p "$(dirname "$st")" && echo "$1" > "$st.tmp" && mv "$st.tmp" "$st"; } 2>/dev/null \
+    || fg_log "WARN: cannot write fleet-gates fetch-fail state $st"
+}
+# fg_fetch_failed: count one more consecutive fetch failure. Alert Fleet act-now on
+# every FG_FAIL_ALERT_AT-th one (3, 6, ...): a lasting outage re-alerts, but not daily.
+fg_fetch_failed(){
+  local st n=; st=$(fg_fail_state)
+  [ ! -f "$st" ] || read -r n < "$st" || true
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  n=$((n + 1))
+  fg_fail_count_set "$n"
+  if [ $((n % FG_FAIL_ALERT_AT)) = 0 ]; then
+    fg_alert "pstack-sync FLEET-GATES fetch failed $n times" \
+      "pstack-sync could not fetch the FLEET-GATES blocks from $FG_REPO main on $n runs in a row and is applying the cached blocks. Check gh auth and network on Studio; see ~/pstack-sync/sync.log. Alert Chief of Staff (priority true)."
+  fi
+}
+
+# Fetch hooks. In production both call `gh api` with the existing credential and a
+# timeout. Tests override the functions or set FG_FETCH_FAIL=1 (every fetch fails)
+# or FG_STANDARDS_DIR=dir (files are read from dir/<path>; ref is ignored, and the
+# SHA reported is $FG_STANDARDS_SHA or "fixture").
+# fg_fetch_main_sha DEST: SHA of agent-standards main into DEST.
+fg_fetch_main_sha(){
+  [ -z "${FG_FETCH_FAIL:-}" ] || { echo "FG_FETCH_FAIL set" >&2; return 1; }
+  if [ -n "${FG_STANDARDS_DIR:-}" ]; then echo "${FG_STANDARDS_SHA:-fixture}" > "$1"; return; fi
+  timeout "${FG_GH_TIMEOUT:-60}" gh api "repos/$FG_REPO/commits/main" --jq .sha > "$1"
+}
+# fg_fetch_standards_file REF PATH DEST: raw bytes of PATH at REF into DEST.
+fg_fetch_standards_file(){
+  [ -z "${FG_FETCH_FAIL:-}" ] || { echo "FG_FETCH_FAIL set" >&2; return 1; }
+  if [ -n "${FG_STANDARDS_DIR:-}" ]; then cp "$FG_STANDARDS_DIR/$2" "$3"; return; fi
+  timeout "${FG_GH_TIMEOUT:-60}" gh api -H 'Accept: application/vnd.github.raw' \
+    "repos/$FG_REPO/contents/$2?ref=$1" > "$3"
+}
+
+# fg_extract_block SRC DEST: the FLEET-GATES block of SRC (start marker through end
+# marker, plus a newline) into DEST. Same rules fg_patch_file applies to a canonical
+# block: exactly one start and one end marker, start before end; then the block must
+# pass fg_validate_block. Non-zero on failure, with DEST removed.
+fg_extract_block(){
+  fg_extract_markers "$1" "$2" && fg_validate_block "$2" && return 0
+  rm -f "$2"; return 1
+}
+fg_extract_markers(){
+  python3 - "$1" "$2" "$FG_START" "$FG_END" <<'PY'
+import sys
+src, dest, START, END = sys.argv[1:5]
+with open(src, "rb") as f:
+    text = f.read().decode("utf-8")
+ns, ne = text.count(START), text.count(END)
+if ns != 1 or ne != 1:
+    sys.exit("%s: %d start / %d end markers" % (src, ns, ne))
+s, e = text.find(START), text.find(END)
+if e < s:
+    sys.exit("%s: end marker before start marker" % src)
+with open(dest, "wb") as f:
+    f.write((text[s:e + len(END)] + "\n").encode("utf-8"))
+PY
+}
+
+# fg_update_cache PDIR SRCDIR: put SRCDIR/{SKILL,worker}.block into PDIR as a pair.
+# Copies both into a staging dir inside PDIR, keeps .bak-<time> copies of the current
+# blocks, then renames both in; if the second rename fails, the first is restored from
+# its .bak. Non-zero with FG_ERR set on failure.
+fg_update_cache(){
+  local pdir=$1 src=$2 st ts f r
+  ts=$(date +%Y%m%d%H%M%S)
+  mkdir -p "$pdir" || { FG_ERR="cannot create $pdir"; return 1; }
+  st=$(mktemp -d "$pdir/.stage.XXXXXX") || { FG_ERR="mktemp failed in $pdir"; return 1; }
+  for f in SKILL worker; do
+    if ! cp "$src/$f.block" "$st/$f.block"; then FG_ERR="cannot stage $f.block"; rm -rf "$st"; return 1; fi
+    if [ -e "$pdir/$f.block" ] && ! cp -p "$pdir/$f.block" "$pdir/$f.block.bak-$ts"; then
+      FG_ERR="cannot back up $pdir/$f.block"; rm -rf "$st"; return 1
+    fi
+  done
+  if ! mv "$st/SKILL.block" "$pdir/SKILL.block"; then
+    FG_ERR="cannot rename SKILL.block into $pdir; cache unchanged"; rm -rf "$st"; return 1
+  fi
+  if ! mv "$st/worker.block" "$pdir/worker.block"; then
+    r=0
+    if [ -e "$pdir/SKILL.block.bak-$ts" ]; then
+      { cp -p "$pdir/SKILL.block.bak-$ts" "$st/SKILL.restore" && mv "$st/SKILL.restore" "$pdir/SKILL.block"; } || r=1
+    else
+      rm -f "$pdir/SKILL.block" || r=1
+    fi
+    if [ $r = 0 ]; then
+      FG_ERR="cannot rename worker.block into $pdir; restored previous SKILL.block"
+    else
+      FG_ERR="cannot rename worker.block into $pdir AND restore failed; previous blocks are $pdir/*.block.bak-$ts"
+    fi
+    rm -rf "$st"; return 1
+  fi
+  rm -rf "$st"
+}
+
+# fg_refresh_cache PDIR: fetch both files from agent-standards main (one SHA), extract
+# both blocks, and refresh the cache in PDIR. Sets FG_CACHE and FG_SHA:
+#   equal     blocks byte-identical to the cache; cache not touched      (return 0)
+#   refreshed cache replaced via fg_update_cache                         (return 0)
+#   fallback  fetch failed; WARN logged; cache not touched               (return 0)
+#             (fg_fetch_failed counts it; equal/refreshed reset the count to 0)
+# Returns non-zero with FG_ERR set when the fetched blocks are malformed or the cache
+# update fails; the cache is then unchanged and the caller must not swap the tree.
+fg_refresh_cache(){
+  local pdir=$1 tmp sha= why= f
+  FG_ERR=; FG_CACHE=; FG_SHA=
+  mkdir -p "$pdir" || { FG_ERR="cannot create $pdir"; return 1; }
+  tmp=$(mktemp -d "$pdir/.fetch.XXXXXX") || { FG_ERR="mktemp failed in $pdir"; return 1; }
+  if fg_fetch_main_sha "$tmp/sha" 2>"$tmp/err" && { read -r sha < "$tmp/sha" || true; } && [ -n "$sha" ] \
+     && fg_fetch_standards_file "$sha" skills/poteto-mode/SKILL.md "$tmp/SKILL.md" 2>"$tmp/err" \
+     && fg_fetch_standards_file "$sha" skills/poteto-mode/worker.md "$tmp/worker.md" 2>"$tmp/err"; then
+    FG_SHA=$sha
+  else
+    IFS= read -r why < "$tmp/err" || true
+    rm -rf "$tmp"
+    FG_CACHE=fallback
+    fg_log "WARN: fleet-gates fetch from $FG_REPO main failed (${why:-no sha}); using cached blocks in $pdir"
+    fg_fetch_failed
+    return 0
+  fi
+  for f in SKILL worker; do
+    if ! fg_extract_block "$tmp/$f.md" "$tmp/$f.block" 2>"$tmp/err"; then
+      FG_ERR="malformed FLEET-GATES block in $FG_REPO main $sha: $(cat "$tmp/err" 2>/dev/null || true); cache and skills tree left unchanged"
+      rm -rf "$tmp"; return 1
+    fi
+  done
+  if cmp -s "$tmp/SKILL.block" "$pdir/SKILL.block" && cmp -s "$tmp/worker.block" "$pdir/worker.block"; then
+    FG_CACHE=equal; rm -rf "$tmp"; fg_fail_count_set 0; return 0
+  fi
+  fg_update_cache "$pdir" "$tmp" || { rm -rf "$tmp"; return 1; }
+  rm -rf "$tmp"
+  FG_CACHE=refreshed
+  fg_fail_count_set 0
+}
+
+copy_skills(){
+  local src=$1 dest=$2
+  local d n
+  mkdir -p "$dest" || return 1
+  for d in "$src"/*/; do
+    [ -d "$d" ] || continue
+    n=$(basename "$d")
+    rm -rf "$dest/$n" || return 1
+    cp -a "$d" "$dest/$n" || return 1
+  done
+}
+copy_agents(){
+  local src=$1 dest=$2
+  local f
+  mkdir -p "$dest"
+  for f in "$src"/*.md; do
+    [ -f "$f" ] || continue
+    cp -a "$f" "$dest/"
+  done
+}
+prune(){
+  local matches extra
+  matches=$(ls -dt $1 2>/dev/null || true)
+  [ -n "$matches" ] || return 0
+  extra=$(printf '%s\n' "$matches" | tail -n +4)
+  [ -n "$extra" ] || return 0
+  printf '%s\n' "$extra" | while read -r p; do
+    [ -n "$p" ] && rm -rf "$p"
+  done
+}
+
+# fail MSG [TITLE]: log, put a half-swapped ~/.claude/skills back, alert Fleet act-now, exit 1.
+fail(){
+  trap - ERR
+  local title=${2:-pstack-sync failed}
+  if [ -n "$SWAP_ASIDE" ] && [ -n "$SWAP_LIVE" ] && [ ! -e "$SWAP_LIVE" ]; then
+    mv "$SWAP_ASIDE" "$SWAP_LIVE" || true
+  fi
+  echo "$(date '+%F %T') FAIL: $1" >> "$LOG"
+  fg_alert "$title" "$1"
+  exit 1
+}
+fail_gates(){
+  fail "$1. Alert Chief of Staff (priority true)." "pstack-sync FLEET-GATES re-apply failed"
+}
+
+[ -n "${PSTACK_SYNC_LIB:-}" ] && return 0
+
+set -Eeuo pipefail
+export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+R=~/pstack-sync/repo
+HC=$R/harness/pstack/claude-code
+PC=$R/pstack
+LOG=~/pstack-sync/sync.log
+PATCH_DIR=~/pstack-sync/fleet-gates-patch
+trap 'fail "line $LINENO"' ERR
+mkdir -p ~/pstack-sync
+if [ ! -d "$R/.git" ]; then
+  rm -rf "$R"
+  git clone -q --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins.git "$R"
+fi
+git -C "$R" sparse-checkout set harness/pstack pstack
+git -C "$R" fetch -q --depth 1 origin main
+git -C "$R" reset -q --hard origin/main
+ver(){ python3 -c "import json;print(json.load(open('$1'))['version'])"; }
+VC=$(ver "$HC/plugin.json")
+VP=$(ver "$PC/plugin.json")
+VCUR=$(ver "$PC/.cursor-plugin/plugin.json")
+if [ "$VC" != "$VP" ] || [ "$VC" != "$VCUR" ]; then
+  fail "version mismatch claude=$VC pstack=$VP cursor-plugin=$VCUR"
+fi
+V=$VC
+CUR_C=$(cat ~/.claude/skills/.pstack-version 2>/dev/null || true)
+CUR_U=$(cat ~/.cursor/skills/.pstack-version 2>/dev/null || true)
+PLUGIN_JSON=~/.cursor/plugins/local/pstack/.cursor-plugin/plugin.json
+if [ -f "$PLUGIN_JSON" ]; then PV=$(ver "$PLUGIN_JSON"); else PV=missing; fi
+want="pstack $V "
+TS=$(date +%Y%m%d%H%M)
+backup_dir(){
+  local d=$1
+  if [ -d "$d" ]; then
+    cp -a "$d" "${d}.bak-${TS}-pre-pstack-${V}"
+  fi
+}
+# Canonical blocks come from agent-standards main; the cache is the fallback.
+fg_refresh_cache "$PATCH_DIR" || fail_gates "$FG_ERR"
+echo "$(date '+%F %T') fleet-gates cache $FG_CACHE${FG_SHA:+ (agent-standards main $FG_SHA)}" >> "$LOG"
+FG_RESULT=
+if [[ "$CUR_C" != "$want"* ]]; then
+  fg_stage_and_swap ~/.claude/skills "$PATCH_DIR" ~/pstack-sync "${TS}-pre-pstack-${V}" \
+    "$HC/skills" "pstack $V synced $(date +%F) from github cursor/plugins harness" \
+    || fail_gates "$FG_ERR"
+  backup_dir ~/.claude/agents
+  copy_agents "$HC/agents" ~/.claude/agents
+else
+  fg_stage_and_swap ~/.claude/skills "$PATCH_DIR" ~/pstack-sync "${TS}-pre-pstack-${V}-fleet-gates" \
+    || fail_gates "$FG_ERR"
+fi
+echo "$(date '+%F %T') fleet-gates $FG_RESULT" >> "$LOG"
+if [[ "$CUR_C" == "$want"* && "$CUR_U" == "$want"* && "$PV" == "$V" ]]; then
+  echo "$(date '+%F %T') ok $V" >> "$LOG"
+else
+  if [[ "$CUR_U" != "$want"* || "$PV" != "$V" ]]; then
+    backup_dir ~/.cursor/skills
+    backup_dir ~/.cursor/agents
+    backup_dir ~/.cursor/plugins/local/pstack
+    copy_skills "$PC/skills" ~/.cursor/skills
+    copy_agents "$PC/agents" ~/.cursor/agents
+    mkdir -p ~/.cursor/plugins/local
+    rm -rf ~/.cursor/plugins/local/pstack
+    cp -a "$PC" ~/.cursor/plugins/local/pstack
+    echo "pstack $V synced $(date +%F) from github cursor/plugins pstack" > ~/.cursor/skills/.pstack-version
+  fi
+  echo "$(date '+%F %T') synced $V (claude was: ${CUR_C:-none}; cursor was: ${CUR_U:-none}; plugin was: ${PV})" >> "$LOG"
+fi
+prune "$HOME/.claude/skills.bak-*-pre-pstack-*"
+prune "$HOME/.claude/agents.bak-*-pre-pstack-*"
+prune "$HOME/.cursor/skills.bak-*-pre-pstack-*"
+prune "$HOME/.cursor/agents.bak-*-pre-pstack-*"
+prune "$HOME/.cursor/plugins/local/pstack.bak-*-pre-pstack-*"
+prune "$PATCH_DIR/SKILL.block.bak-*"
+prune "$PATCH_DIR/worker.block.bak-*"
