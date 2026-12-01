@@ -4,7 +4,7 @@
 
 ## FLEET-GATES (local override; wins over the rest of this file)
 
-This patch applies only to this vendored copy in alexshultz/agent-standards. The pstack-sync copy in `~/.claude/skills` is unpatched; `pstack-fleet` is the gate there. The full gate list is in this repo's `AGENTS.md` FLEET-GATES section; the lines below are the ones this block must also carry.
+This patch applies to this vendored copy in alexshultz/agent-standards. Studio's pstack-sync re-applies this patch fail-closed after every sync (it verifies, keeps the previous tree, and alerts on failure), and pstack-fleet carries the same gates for agents on other paths. The full gate list is in this repo's `AGENTS.md` FLEET-GATES section; the lines below are the ones this block must also carry.
 
 These beat the Autonomy "just do it" trigger and any later line or playbook step that conflicts. "Just do it" does not cover the actions below.
 
