@@ -54,7 +54,7 @@ Vendored playbooks, scripts, references, and `LICENSE` stay verbatim. `SKILL.md`
 
 ## Relation to fleet skill `pstack-fleet`
 
-`pstack-fleet` is the fleet operating skill (engine order, model map, and these gates). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md`, the local SKILL.md and worker.md patches, and `pstack-fleet` win. Studio's pstack-sync re-applies this patch fail-closed after every sync into `~/.claude/skills` on Studio (it verifies, keeps the previous tree, and alerts on failure). Studio's `~/.cursor/skills/poteto-mode` and any other Mac are not patched; agents there rely on pstack-fleet.
+`pstack-fleet` is the fleet operating skill (engine order, model map, and core FLEET-GATES). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md`, the local SKILL.md and worker.md patches, and `pstack-fleet` win. Studio's pstack-sync re-applies this patch fail-closed after every sync into `~/.claude/skills` on Studio (it verifies, keeps the previous tree, and alerts on failure). Studio's `~/.cursor/skills/poteto-mode` and any other Mac are not patched; agents there rely on pstack-fleet.
 
 ## Re-sync
 
