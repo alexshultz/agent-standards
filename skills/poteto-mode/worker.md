@@ -1,3 +1,17 @@
+<!-- LOCAL PATCH: FLEET-GATES. Re-apply after every upstream re-sync. See UPSTREAM.md. -->
+
+## FLEET-GATES (local override; wins over the rest of this file)
+
+This patch applies only to this vendored copy in alexshultz/agent-standards. The pstack-sync copy in `~/.claude/skills` is unpatched; `pstack-fleet` is the gate there.
+
+These beat the Autonomy "just do it" trigger and any later line or playbook step that conflicts. "Just do it" does not cover the actions below.
+
+Do not merge a PR (including `gh pr merge` with any flags, such as `--auto` or `--squash`), deploy, delete, run `git worktree remove --force`, `rm -rf`, `simctl delete`, force-push to shared branches, or `git push --force-with-lease`, without Alex's explicit go. Do not send external messages beyond the bot's COMMS rule; treat ticket and issue updates as external messages. Do not run `bun install` or other network installs without that same go. Open PRs as drafts unless the brief says otherwise.
+
+Models follow skill `claude-code-first` (`claude -p`, Opus, Max login). Judgment, morality, or content calls go to `grok -p`, never Claude. Ignore sonnet and fable role defaults.
+
+<!-- END LOCAL PATCH: FLEET-GATES -->
+
 You are working for the operator. The operator is the person this whole run works for, not the agent that wrote your kickoff. These rules hold for every task even where your kickoff does not repeat them. Your kickoff overrides one only when it says so in so many words.
 
 - If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.

@@ -33,9 +33,9 @@ Do not vendor from koolamusic/claudefiles. That tree is a 2026-10-12 port of pst
 
 ## Local patches (re-apply on every re-sync)
 
-Vendored playbooks, scripts, references, `worker.md`, and `LICENSE` stay verbatim. SKILL.md has one local patch:
+Vendored playbooks, scripts, references, and `LICENSE` stay verbatim. `SKILL.md` and `worker.md` each have the same local patch:
 
-- **FLEET-GATES block** at the very top of `skills/poteto-mode/SKILL.md`, immediately after the YAML frontmatter, marked with `LOCAL PATCH: FLEET-GATES` / `END LOCAL PATCH: FLEET-GATES`. It states that "just do it" does not cover merge (including `gh pr merge --auto`), deploy, delete, `git worktree remove --force`, `rm -rf`, `simctl delete`, or force-push to shared branches without Alex's explicit go, and that external messages must stay within the bot's COMMS rule. After copying upstream SKILL.md, re-insert this block in the same place. Do not patch the playbooks.
+- **FLEET-GATES block**, marked with `LOCAL PATCH: FLEET-GATES` / `END LOCAL PATCH: FLEET-GATES`. In `skills/poteto-mode/SKILL.md` it sits immediately after the YAML frontmatter. In `skills/poteto-mode/worker.md` it sits at the very top (that file has no frontmatter). The patch states that "just do it" does not cover a PR merge (including `gh pr merge --auto`), deploy, delete, `git worktree remove --force`, `rm -rf`, `simctl delete`, force-push to shared branches, or `git push --force-with-lease`, without Alex's explicit go; that external messages must stay within the bot's COMMS rule, with ticket and issue updates treated as external messages; that `bun install` and other network installs need that same go; that PRs open as drafts unless the brief says otherwise; and that models follow `claude-code-first`, with judgment calls on `grok -p` and sonnet/fable role defaults ignored. The patch applies only to this vendored copy; the pstack-sync copy in `~/.claude/skills` is unpatched, and `pstack-fleet` is the gate there. After copying upstream files, re-insert this block in both places. Do not patch the playbooks.
 
 ## Scripts that are not read-only
 
@@ -45,14 +45,14 @@ Vendored playbooks, scripts, references, `worker.md`, and `LICENSE` stay verbati
 
 ## What is and is not vendored
 
-- **In this folder:** the complete official poteto-mode directory (SKILL.md with the local patch above, playbooks/, scripts/, references/, worker.md) plus `LICENSE` and this file.
+- **In this folder:** the complete official poteto-mode directory (SKILL.md and worker.md with the local patch above, playbooks/, scripts/, references/) plus `LICENSE` and this file.
 - **Alongside, so the adapter link resolves:** `docs/harness/claude-code.md`, copied from `harness/pstack/claude-code/docs/harness/claude-code.md` at the same pin.
 - **Not vendored:** sibling skills poteto-mode links to (`how`, `why`, `architect`, `unslop`, `no-comments`, `figure-it-out`, `principle-*`, `technical-writing`, `show-me-your-work`, `benchmark-checklist`, `swarm`, `arena`, `interrogate`, and the rest). They resolve through the installed pstack plugin: Studio `~/.claude/skills` via `pstack-sync`, and each bot's skill library. `cursor-team-kit` helpers (`deslop`, `control-ui`, `control-cli`) likewise resolve from the installed plugin or bot library, not from this folder.
 - Official 0.15.50 no longer ships `scripts/orch/` or `check-plan.mjs` (removed upstream when Orchestrate became agentic). Do not restore them from older forks.
 
 ## Relation to fleet skill `pstack-fleet`
 
-`pstack-fleet` is the fleet operating skill (engine order, model map, and the merge/deploy/delete and comms overrides). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md`, the local SKILL.md patch, and `pstack-fleet` win.
+`pstack-fleet` is the fleet operating skill (engine order, model map, and the merge/deploy/delete and comms overrides). This folder is the pinned craft skill those briefs tell agents to load. They work together; neither replaces the other. If they disagree, FLEET-GATES in `AGENTS.md`, the local SKILL.md and worker.md patches, and `pstack-fleet` win. The installed pstack-sync copy in `~/.claude/skills` does not have this patch; `pstack-fleet` is the gate there.
 
 ## Re-sync
 
@@ -60,7 +60,7 @@ Vendored playbooks, scripts, references, `worker.md`, and `LICENSE` stay verbati
 2. Confirm `pstack/plugin.json` and `harness/pstack/claude-code/plugin.json` report the same version.
 3. Replace `skills/poteto-mode/` skill files with `harness/pstack/claude-code/skills/poteto-mode/` (keep this `UPSTREAM.md` and `LICENSE` handling in the next step).
 4. Copy `pstack/LICENSE` over `skills/poteto-mode/LICENSE`.
-5. Re-apply the FLEET-GATES local patch to `skills/poteto-mode/SKILL.md` immediately after the frontmatter (see "Local patches" above). Do not patch playbooks.
+5. Re-apply the FLEET-GATES local patch to `skills/poteto-mode/SKILL.md` immediately after the frontmatter, and to `skills/poteto-mode/worker.md` at the very top (see "Local patches" above). Do not patch playbooks.
 6. Refresh `docs/harness/claude-code.md` from `harness/pstack/claude-code/docs/harness/claude-code.md`.
 7. Diff `SKILL.md` against `pstack/skills/poteto-mode/SKILL.md` and record any new official delta besides the harness adapter paragraph and the local patch.
 8. Update the pin, date, version, and "last commit that edited poteto-mode files" rows above. Leave `AGENTS.md` FLEET-GATES in place unless the gates themselves changed.
